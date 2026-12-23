@@ -31,7 +31,7 @@ class EmailListExport implements FromQuery, WithHeadings, WithMapping
     public function headings(): array
     {
         return array_merge($this->emailList->original_columns, [
-            'Verified email', 'Syntax', 'Domain', 'MX', 'SMTP', 'Spam trap',
+            'Verified email', 'Syntax', 'Domain', 'MX', 'SMTP', 'Spam trap', 'Suppression',
             'Disposable', 'Role-based', 'Catch-all', 'Final status', 'Remarks',
         ]);
     }
@@ -47,6 +47,7 @@ class EmailListExport implements FromQuery, WithHeadings, WithMapping
             $verification->mx_status,
             $verification->smtp_status,
             $verification->spam_trap_status,
+            $verification->suppression_status,
             $verification->disposable_status,
             $verification->role_status,
             $verification->catch_all_status,

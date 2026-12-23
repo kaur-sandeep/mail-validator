@@ -5,9 +5,12 @@ namespace Tests\Feature;
 use App\Models\CreditTransaction;
 use App\Models\EmailVerification;
 use App\Models\User;
+use App\Jobs\EnrichEmailVerification;
+use App\Services\DomainDnsService;
 use App\Services\EmailVerificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 class VerificationWorkflowTest extends TestCase
@@ -57,6 +60,13 @@ class VerificationWorkflowTest extends TestCase
             'syntax_status' => 'fail',
             'smtp_status' => 'not_checked',
         ]);
+        $this->assertDatabaseHas('verification_evidence', [
+            'email_verification_id' => $verificationId,
+            'layer' => 'syntax',
+            'source' => 'php_filter_var',
+            'status' => 'fail',
+            'is_conclusive' => true,
+        ]);
     }
 
     public function test_verification_result_is_not_visible_to_another_user(): void
@@ -81,5 +91,28 @@ class VerificationWorkflowTest extends TestCase
         $this->assertSame(EmailVerification::STATUS_DIRTY, $result['status']);
         $this->assertSame('fail', $result['syntax_status']);
         $this->assertSame('not_checked', $result['smtp_status']);
+    }
+
+    public function test_valid_single_check_defers_dns_to_the_queue_instead_of_blocking_http(): void
+    {
+        Queue::fake();
+        $user = User::factory()->create(['credits' => 2]);
+        $dns = \Mockery::mock(DomainDnsService::class);
+        $dns->shouldNotReceive('lookup');
+        $this->app->instance(DomainDnsService::class, $dns);
+
+        $response = $this->actingAs($user)->post('/verify', [
+            'email' => 'person@example.test',
+            'idempotency_key' => (string) Str::uuid(),
+        ]);
+        $verification = EmailVerification::query()->firstOrFail();
+
+        $response->assertRedirect(route('verifications.show', $verification));
+        $this->assertSame('not_checked', $verification->domain_status);
+        $this->assertSame('Unknown', $verification->status);
+        Queue::assertPushed(EnrichEmailVerification::class, fn ($job): bool => $job->verificationId === $verification->id);
+        $this->get(route('verifications.progress', $verification))
+            ->assertOk()
+            ->assertJsonPath('pending', true);
     }
 }

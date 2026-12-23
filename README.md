@@ -33,6 +33,7 @@ In XAMPP, enable required extensions in `C:\xampp\php\php.ini` (remove the leadi
    npm run build
    php artisan migrate
    php artisan db:seed
+   php artisan mailgauge:datasets:disposable-update
    ```
 
    To create an administrator, set `ADMIN_NAME`, `ADMIN_EMAIL`, and a strong `ADMIN_PASSWORD` in `.env` before running the seeder. With those values empty, no administrator account is created.
@@ -58,8 +59,26 @@ Password-reset messages use Laravel's configured mailer. For local development, 
 - `VERIFICATION_SIGNUP_CREDITS` controls the one-time new-account allowance.
 - `VERIFICATION_UPLOAD_MAX_KB` is the maximum accepted upload size.
 - `VERIFICATION_CHUNK_SIZE` controls spreadsheet read chunk size.
-- `VERIFICATION_SMTP_TIMEOUT` reserves the timeout for a future SMTP probe; SMTP is currently not run.
-- `VERIFICATION_DISPOSABLE_DOMAINS` is a comma-separated local blocklist, not an external or complete reputation feed.
+- `VERIFICATION_SMTP_ENABLED` enables queued SMTP probes; it defaults to `false`.
+- `VERIFICATION_SMTP_TIMEOUT` is the SMTP read timeout; `VERIFICATION_SMTP_CONNECTION_TIMEOUT` bounds socket connection time.
+- `VERIFICATION_SMTP_MAX_PER_MINUTE` rate-limits probes across the app; `VERIFICATION_SMTP_RETRIES` bounds transient retries.
+- `VERIFICATION_SMTP_RETRY_DELAY_SECONDS` sets the bounded pause between transient SMTP attempts.
+- `VERIFICATION_SMTP_MAIL_FROM` must be a domain-controlled envelope sender. `VERIFICATION_SMTP_HELO_DOMAIN` should be a hostname.
+- `VERIFICATION_CATCH_ALL_ENABLED` enables a second, random-recipient probe and defaults to `false`.
+- `VERIFICATION_DISPOSABLE_DATASET_LOCATION` and `VERIFICATION_SUPPRESSION_LIST_LOCATION` choose private local data paths.
+- `VERIFICATION_CLEAN_REQUIRES_CONCLUSIVE_SMTP` is enabled by default; SMTP acceptance is never considered conclusive.
+
+The disposable-domain updater downloads `disposable_email_blocklist.conf` from `disposable-email-domains/disposable-email-domains`, licensed CC0-1.0. Source URL, license, checksum, imported date, and record count are stored in `verification_datasets`. It refreshes the local database and private file. This list is indicative, not exhaustive.
+
+User complaint, unsubscribe, and manual suppression entries are managed at **Suppression list**. To import an exact-address spam-trap/reputation list, place a licensed one-address-per-line file in the private suppression directory and run:
+
+```powershell
+php artisan mailgauge:reputation:import --source="Dataset name or URL" --license="Declared license" --dataset="dataset-key"
+```
+
+An optional file path may be supplied as the first argument. The importer rejects missing provenance; it does not invent or download trap addresses. Imported addresses are stored as hashes, and an absent exact match remains `Unknown`.
+
+For optional SMTP probing, configure `VERIFICATION_SMTP_ENABLED=true`, `VERIFICATION_SMTP_MAIL_FROM`, and a hostname in `VERIFICATION_SMTP_HELO_DOMAIN`. Enable catch-all separately only if outbound port 25 is permitted. SMTP probes send EHLO/HELO, MAIL FROM, and RCPT TO, then QUIT; they never send DATA or a message. Single checks queue network probes; bulk checks run in queue workers. Many hosting providers block port 25, and SMTP replies may be deliberately ambiguous.
 
 Queue work uses Laravel's database queue by default. Production deployments should run a supervised queue worker, set `APP_DEBUG=false`, use HTTPS, configure a real mailer, and rotate the application key only before real user data is stored. The automated suite uses SQLite; run the migrations against your MySQL instance before deployment.
 
@@ -84,4 +103,4 @@ The included GitHub Actions workflow installs PHP/Node dependencies, builds the 
 
 Implemented workflows include registration/login/logout, password reset, profiles, DB-derived dashboard counts, single checks, private CSV/XLS/XLSX/TXT uploads, column mapping, chunked queue processing, persisted progress/retries, duplicate-aware credit billing, searchable/filterable result rows, CSV/XLSX/JSON exports, API key generation/revocation, single/bulk API checks, API usage logs, admin user/credit/list/plan/job/log views, and data-derived list insights. API details are in `docs/api.md`.
 
-Not implemented: SMTP mailbox probing, external spam-trap/reputation feeds, catch-all probing, subscription billing/renewals, automatic credit grants on plan renewal, and a comprehensive admin user lifecycle. These checks are reported as unknown or not checked; no mailbox deliverability guarantee is made. XLS/XLSX processing requires PHP ZIP enabled.
+SMTP probing, catch-all comparison, exact-address suppression matching, local CC0 disposable-domain updates, licensed reputation imports, evidence records, queued enrichment, and rule-based list risk are implemented. SMTP acceptance remains inconclusive by design; an address is not marked `Clean` without conclusive evidence from every required layer. The self-hosted SMTP engine cannot independently prove mailbox ownership, so many otherwise routable addresses will remain `Unknown`. Spam-trap absence is always `Unknown`, not a clean result. No deliverability or bounce-rate guarantee is made. Subscription billing/renewals and automatic credit grants on renewal remain unimplemented. XLS/XLSX processing requires PHP ZIP enabled.

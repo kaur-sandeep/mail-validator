@@ -21,6 +21,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/verify', [App\Http\Controllers\VerificationController::class, 'create'])->name('verifications.create');
     Route::post('/verify', [App\Http\Controllers\VerificationController::class, 'store'])->middleware('throttle:30,1')->name('verifications.store');
     Route::get('/verifications/{verification}', [App\Http\Controllers\VerificationController::class, 'show'])->name('verifications.show');
+    Route::get('/verifications/{verification}/progress', [App\Http\Controllers\VerificationController::class, 'progress'])->name('verifications.progress');
     Route::get('/lists/upload', [App\Http\Controllers\EmailListController::class, 'create'])->name('lists.create');
     Route::post('/lists', [App\Http\Controllers\EmailListController::class, 'store'])->middleware('throttle:10,1')->name('lists.store');
     Route::get('/lists', [App\Http\Controllers\EmailListController::class, 'index'])->name('lists.index');
@@ -33,6 +34,9 @@ Route::middleware('auth')->group(function () {
     Route::delete('/settings/api-keys/{apiKey}', [App\Http\Controllers\ApiKeyController::class, 'revoke'])->name('settings.api-keys.revoke');
     Route::get('/profile', [App\Http\Controllers\ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [App\Http\Controllers\ProfileController::class, 'update'])->name('profile.update');
+    Route::get('/settings/suppressions', [App\Http\Controllers\SuppressionController::class, 'index'])->name('settings.suppressions');
+    Route::post('/settings/suppressions', [App\Http\Controllers\SuppressionController::class, 'store'])->middleware('throttle:20,1')->name('settings.suppressions.store');
+    Route::delete('/settings/suppressions/{suppressionEntry}', [App\Http\Controllers\SuppressionController::class, 'destroy'])->name('settings.suppressions.destroy');
 });
 
 Route::get('/api-documentation', fn () => response()->file(base_path('docs/api.md'), ['Content-Type' => 'text/markdown']))->name('api.documentation');

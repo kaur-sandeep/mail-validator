@@ -13,7 +13,7 @@ Content-Type: application/json
 {"email":"person@example.com"}
 ```
 
-The response contains saved signal fields, a final status, remarks, and remaining credits. Repeating the same request with the same key returns the saved result without another deduction. A new logical check must use a new UUID.
+The response contains saved signal fields, per-layer evidence (source, status, timestamp, response, error, and conclusiveness), a final status, remarks, and remaining credits. SMTP is queued for single-address requests when enabled. Repeating the same request with the same key returns the saved result without another deduction. A new logical check must use a new UUID.
 
 ## Queue a bulk list
 
@@ -30,4 +30,4 @@ Send 1 to 500 email strings. The response is `202 Accepted` with a `list_id`. Po
 
 ## Signals and billing
 
-Each unique submitted address costs one credit, including invalid syntax. Duplicate bulk rows are not charged again. Insufficient credits return `402`; malformed input returns `422`; missing/revoked keys return `401`. The current engine checks syntax, domain DNS, MX/fallback routing, a configurable disposable-domain list, and common role prefixes. SMTP, mailbox existence, catch-all, and spam-trap intelligence are not confirmed, so positive DNS alone never means `Clean`.
+Each unique submitted address costs one credit, including invalid syntax. Duplicate bulk rows are not charged again. Insufficient credits return `402`; malformed input returns `422`; missing/revoked keys return `401`. Checks use local syntax, DNS, MX/fallback, CC0 disposable-domain data, role prefixes, and owner/global suppression data. Optional self-hosted SMTP probes are rate-limited, queued for single checks, and never send DATA. SMTP acceptance is inconclusive; spam-trap non-matches remain `Unknown`, and a positive DNS/SMTP result alone never means `Clean`.

@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\CreditTransaction;
 use App\Models\EmailVerification;
 use App\Models\VerificationLog;
+use App\Jobs\EnrichEmailVerification;
 use App\Services\CreditLedgerService;
 use App\Services\EmailVerificationService;
+use App\Services\VerificationEvidenceWriter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +23,7 @@ class VerificationController extends Controller
         return view('verify.single', ['idempotencyKey' => (string) Str::uuid()]);
     }
 
-    public function store(Request $request, EmailVerificationService $verifier, CreditLedgerService $credits): RedirectResponse
+    public function store(Request $request, EmailVerificationService $verifier, CreditLedgerService $credits, VerificationEvidenceWriter $evidenceWriter): RedirectResponse
     {
         $data = $request->validate([
             'email' => ['required', 'string', 'max:320'],
@@ -39,10 +41,12 @@ class VerificationController extends Controller
             return redirect()->route('verifications.show', $existing->verification);
         }
 
-        $result = $verifier->verify($data['email']);
+        $result = $verifier->verify($data['email'], $user, false, true);
+        $evidence = $result['evidence'] ?? [];
+        unset($result['evidence']);
 
         try {
-            $verification = DB::transaction(function () use ($user, $result, $idempotencyKey, $credits): EmailVerification {
+            $verification = DB::transaction(function () use ($user, $result, $evidence, $idempotencyKey, $credits, $evidenceWriter): EmailVerification {
                 $lockedUser = \App\Models\User::query()->lockForUpdate()->findOrFail($user->id);
                 $existing = CreditTransaction::query()
                     ->where('user_id', $lockedUser->id)
@@ -56,6 +60,7 @@ class VerificationController extends Controller
 
                 $verification = $lockedUser->verifications()->create($result);
                 $credits->chargeVerification($lockedUser, $verification, $idempotencyKey);
+                $evidenceWriter->record($verification, $evidence);
 
                 VerificationLog::query()->create([
                     'email_verification_id' => $verification->id,
@@ -71,6 +76,10 @@ class VerificationController extends Controller
             return back()->withErrors(['email' => $exception->getMessage()])->withInput($request->except('idempotency_key'));
         }
 
+        if ($verification->syntax_status === 'pass') {
+            EnrichEmailVerification::dispatch($verification->id)->afterCommit();
+        }
+
         return redirect()->route('verifications.show', $verification);
     }
 
@@ -78,6 +87,20 @@ class VerificationController extends Controller
     {
         abort_unless($verification->user_id === $request->user()->id || $request->user()->is_admin, 404);
 
-        return view('verify.result', compact('verification'));
+        return view('verify.result', ['verification' => $verification->load('evidence')]);
+    }
+
+    public function progress(Request $request, EmailVerification $verification): \Illuminate\Http\JsonResponse
+    {
+        abort_unless($verification->user_id === $request->user()->id || $request->user()->is_admin, 404);
+
+        return response()->json([
+            'status' => $verification->status,
+            'smtp_status' => $verification->smtp_status,
+            'catch_all_status' => $verification->catch_all_status,
+            'pending' => $verification->domain_status === 'not_checked'
+                || $verification->mx_status === 'not_checked'
+                || ($verification->smtp_status === 'not_checked' && config('verification.smtp_enabled')),
+        ]);
     }
 }

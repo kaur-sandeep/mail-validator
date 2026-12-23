@@ -18,6 +18,7 @@ class ApplicationPagesTest extends TestCase
         $this->actingAs($user)->get(route('verifications.create'))->assertOk()->assertSee('Verify an email address');
         $this->actingAs($user)->get(route('lists.create'))->assertOk()->assertSee('Upload an email list');
         $this->actingAs($user)->get(route('settings.api-keys'))->assertOk()->assertSee('API keys');
+        $this->actingAs($user)->get(route('settings.suppressions'))->assertOk()->assertSee('Suppression list');
         $this->actingAs($user)->get(route('profile.edit'))->assertOk()->assertSee('Update your account details');
     }
 

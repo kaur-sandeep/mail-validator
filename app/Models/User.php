@@ -73,4 +73,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(Subscription::class);
     }
+
+    public function suppressionEntries(): HasMany
+    {
+        return $this->hasMany(SuppressionEntry::class);
+    }
 }

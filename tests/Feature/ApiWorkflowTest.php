@@ -28,6 +28,8 @@ class ApiWorkflowTest extends TestCase
         $first = $this->withHeaders($headers)->postJson('/api/v1/verifications', ['email' => 'broken-address']);
         $verificationId = $first->assertOk()->json('data.id');
         $this->assertSame('Dirty', $first->json('data.status'));
+        $this->assertSame('syntax', $first->json('data.evidence.0.layer'));
+        $this->assertSame('php_filter_var', $first->json('data.evidence.0.source'));
         $this->assertSame(2, $first->json('remaining_credits'));
 
         $second = $this->withHeaders($headers)->postJson('/api/v1/verifications', ['email' => 'broken-address']);

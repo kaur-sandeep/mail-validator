@@ -18,7 +18,7 @@ class EmailVerification extends Model
 
     protected $fillable = [
         'user_id', 'email_list_id', 'source_row_number', 'email', 'syntax_status',
-        'domain_status', 'mx_status', 'smtp_status', 'spam_trap_status',
+        'domain_status', 'mx_status', 'smtp_status', 'spam_trap_status', 'suppression_status',
         'disposable_status', 'role_status', 'catch_all_status', 'status',
         'remarks', 'source_data',
     ];
@@ -44,5 +44,10 @@ class EmailVerification extends Model
     public function logs(): HasMany
     {
         return $this->hasMany(VerificationLog::class);
+    }
+
+    public function evidence(): HasMany
+    {
+        return $this->hasMany(VerificationEvidence::class);
     }
 }

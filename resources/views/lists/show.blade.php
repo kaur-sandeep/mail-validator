@@ -36,8 +36,9 @@
         <section class="content-panel p-3 p-md-4 mb-3">
             <div class="d-flex flex-wrap justify-content-between align-items-start gap-2"><div><p class="eyebrow mb-2">List health</p><h2 class="h5">Evidence-based overview</h2></div><span class="badge text-bg-light">{{ str_replace('_', ' ', ucfirst($emailList->insight->campaign_readiness)) }}</span></div>
             <p class="small text-secondary">Potential exposure combines invalid, risky, and unknown results. It is not a measured bounce rate or deliverability guarantee.</p>
+            <p class="small text-secondary">Estimated list risk weights Dirty at 100%, Risky at 75%, and Unknown at 35%, then averages across saved rows. It is a local triage score, not predicted campaign performance.</p>
             <div class="row g-2 small">
-                @foreach (['Clean' => $emailList->insight->clean_percentage, 'Invalid' => $emailList->insight->invalid_percentage, 'Risky' => $emailList->insight->risk_percentage, 'Disposable' => $emailList->insight->disposable_percentage, 'Role-based' => $emailList->insight->role_percentage, 'Catch-all' => $emailList->insight->catch_all_percentage, 'Potential exposure' => $emailList->insight->estimated_bounce_exposure] as $label => $value)
+                @foreach (['Clean' => $emailList->insight->clean_percentage, 'Invalid' => $emailList->insight->invalid_percentage, 'Risky' => $emailList->insight->risk_percentage, 'Unknown' => $emailList->insight->unknown_percentage, 'Disposable' => $emailList->insight->disposable_percentage, 'Role-based' => $emailList->insight->role_percentage, 'Catch-all' => $emailList->insight->catch_all_percentage, 'Potential exposure' => $emailList->insight->estimated_bounce_exposure, 'Estimated list risk' => $emailList->insight->estimated_list_risk] as $label => $value)
                     <div class="col-6 col-md-3"><span class="text-secondary">{{ $label }}</span><div class="fw-semibold">{{ number_format((float) $value, 2) }}%</div></div>
                 @endforeach
             </div>
@@ -58,12 +59,12 @@
     </section>
     <section class="content-panel p-3">
         <div class="table-responsive"><table class="table table-sm align-middle mb-0">
-            <thead><tr>@foreach ($emailList->original_columns as $column)<th>{{ $column }}</th>@endforeach<th>Verified email</th><th>Syntax</th><th>Domain</th><th>MX</th><th>SMTP</th><th>Spam trap</th><th>Disposable</th><th>Role-based</th><th>Catch-all</th><th>Status</th><th>Remarks</th></tr></thead>
+            <thead><tr>@foreach ($emailList->original_columns as $column)<th>{{ $column }}</th>@endforeach<th>Syntax</th><th>Domain</th><th>MX</th><th>SMTP</th><th>Spam trap</th><th>Suppression</th><th>Disposable</th><th>Role-based</th><th>Catch-all</th><th>Status</th><th>Remarks</th></tr></thead>
             <tbody>
             @forelse ($verifications as $verification)
-                <tr>@foreach ($emailList->original_columns as $index => $column)<td>{{ $verification->source_data[$index] ?? '' }}</td>@endforeach<td>{{ $verification->email }}</td><td>{{ $verification->syntax_status }}</td><td>{{ $verification->domain_status }}</td><td>{{ $verification->mx_status }}</td><td>{{ $verification->smtp_status }}</td><td>{{ $verification->spam_trap_status }}</td><td>{{ $verification->disposable_status }}</td><td>{{ $verification->role_status }}</td><td>{{ $verification->catch_all_status }}</td><td><span class="result-chip status-{{ strtolower($verification->status) }}">{{ $verification->status }}</span></td><td>{{ $verification->remarks }}</td></tr>
+                <tr>@foreach ($emailList->original_columns as $index => $column)<td>{{ $verification->source_data[$index] ?? '' }}</td>@endforeach<td>{{ $verification->syntax_status }}</td><td>{{ $verification->domain_status }}</td><td>{{ $verification->mx_status }}</td><td>{{ $verification->smtp_status }}</td><td>{{ $verification->spam_trap_status }}</td><td>{{ $verification->suppression_status }}</td><td>{{ $verification->disposable_status }}</td><td>{{ $verification->role_status }}</td><td>{{ $verification->catch_all_status }}</td><td><span class="result-chip status-{{ strtolower($verification->status) }}">{{ $verification->status }}</span></td><td>{{ $verification->remarks }}</td></tr>
             @empty
-                <tr><td colspan="{{ count($emailList->original_columns) + 11 }}" class="text-center text-secondary py-4">No verification rows match this filter.</td></tr>
+                <tr><td colspan="{{ count($emailList->original_columns) + 12 }}" class="text-center text-secondary py-4">No verification rows match this filter.</td></tr>
             @endforelse
             </tbody>
         </table></div>

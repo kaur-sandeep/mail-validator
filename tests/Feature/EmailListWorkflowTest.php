@@ -52,6 +52,7 @@ class EmailListWorkflowTest extends TestCase
         $this->assertSame(4, $user->fresh()->credits);
         $this->assertSame(1, CreditTransaction::query()->where('reason', 'single_email_verification')->count());
         $this->assertSame(2, EmailVerification::query()->where('email_list_id', $list->id)->count());
+        $this->assertSame(2, \App\Models\VerificationEvidence::query()->whereIn('email_verification_id', $list->verifications()->pluck('id'))->where('layer', 'syntax')->count());
         $this->assertSame(2, $list->fresh()->insight->total_emails);
         $this->assertEquals(100, $list->fresh()->insight->invalid_percentage);
         $this->assertEquals(100, $list->fresh()->insight->estimated_bounce_exposure);

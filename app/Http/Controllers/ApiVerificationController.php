@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Jobs\ProcessEmailList;
+use App\Jobs\EnrichEmailVerification;
 use App\Models\ApiKey;
 use App\Models\ApiUsageLog;
 use App\Models\EmailList;
@@ -11,6 +12,7 @@ use App\Models\User;
 use App\Models\VerificationJob;
 use App\Services\CreditLedgerService;
 use App\Services\EmailVerificationService;
+use App\Services\VerificationEvidenceWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +22,7 @@ use Illuminate\Validation\ValidationException;
 
 class ApiVerificationController extends Controller
 {
-    public function single(Request $request, EmailVerificationService $verifier, CreditLedgerService $credits): JsonResponse
+    public function single(Request $request, EmailVerificationService $verifier, CreditLedgerService $credits, VerificationEvidenceWriter $evidenceWriter): JsonResponse
     {
         $data = $request->validate(['email' => ['required', 'string', 'max:320']]);
         $key = $this->apiKey($request);
@@ -30,14 +32,16 @@ class ApiVerificationController extends Controller
         if ($existing?->response_id) {
             $verification = EmailVerification::query()->where('user_id', $key->user_id)->findOrFail($existing->response_id);
 
-            return response()->json(['data' => $verification, 'remaining_credits' => $key->user->credits]);
+            return response()->json(['data' => $verification->load('evidence'), 'remaining_credits' => $key->user->credits]);
         }
         if ($existing) {
             return response()->json(['message' => 'Insufficient verification credits.'], 402);
         }
 
-        $result = $verifier->verify($data['email']);
-        $verification = DB::transaction(function () use ($key, $idempotencyKey, $result, $credits): ?EmailVerification {
+        $result = $verifier->verify($data['email'], $key->user, false, true);
+        $evidence = $result['evidence'] ?? [];
+        unset($result['evidence']);
+        $verification = DB::transaction(function () use ($key, $idempotencyKey, $result, $evidence, $credits, $evidenceWriter): ?EmailVerification {
             $user = User::query()->lockForUpdate()->findOrFail($key->user_id);
             $existing = ApiUsageLog::query()->where('api_key_id', $key->id)->where('idempotency_key', $idempotencyKey)->first();
             if ($existing) {
@@ -58,6 +62,7 @@ class ApiVerificationController extends Controller
 
             $verification = $user->verifications()->create($result);
             $credits->chargeVerification($user, $verification, 'api:'.$key->id.':'.$idempotencyKey);
+            $evidenceWriter->record($verification, $evidence);
             ApiUsageLog::query()->create([
                 'api_key_id' => $key->id, 'user_id' => $user->id,
                 'idempotency_key' => $idempotencyKey, 'endpoint' => '/api/v1/verifications',
@@ -71,8 +76,12 @@ class ApiVerificationController extends Controller
             return response()->json(['message' => 'Insufficient verification credits.'], 402);
         }
 
+        if ($verification->syntax_status === 'pass') {
+            EnrichEmailVerification::dispatch($verification->id)->afterCommit();
+        }
+
         return response()->json([
-            'data' => $verification,
+            'data' => $verification->load('evidence'),
             'remaining_credits' => User::query()->findOrFail($key->user_id)->credits,
         ]);
     }
@@ -163,6 +172,7 @@ class ApiVerificationController extends Controller
         $data = $request->validate(['per_page' => ['nullable', 'integer', 'min:1', 'max:100']]);
 
         return response()->json($emailList->verifications()
+            ->with('evidence')
             ->orderBy('source_row_number')
             ->paginate($data['per_page'] ?? 50));
     }

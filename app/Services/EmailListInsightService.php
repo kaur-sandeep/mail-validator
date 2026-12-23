@@ -17,9 +17,10 @@ class EmailListInsightService
         $unknown = (int) $results->clone()->where('status', 'Unknown')->count();
         $disposable = (int) $results->clone()->where('disposable_status', 'detected')->count();
         $role = (int) $results->clone()->where('role_status', 'detected')->count();
-        $catchAll = (int) $results->clone()->where('catch_all_status', 'detected')->count();
+        $catchAll = (int) $results->clone()->where('catch_all_status', 'catch_all')->count();
         $percentage = static fn (int $count): float => $total === 0 ? 0 : round($count / $total * 100, 2);
         $notClean = $dirty + $risky + $unknown;
+        $estimatedRisk = $total === 0 ? 0 : round(min(100, (($dirty * 1.0) + ($risky * 0.75) + ($unknown * 0.35)) / $total * 100), 2);
 
         $actions = [];
         if ($dirty > 0) {
@@ -42,10 +43,12 @@ class EmailListInsightService
                 'clean_percentage' => $percentage($clean),
                 'invalid_percentage' => $percentage($dirty),
                 'risk_percentage' => $percentage($risky),
+                'unknown_percentage' => $percentage($unknown),
                 'disposable_percentage' => $percentage($disposable),
                 'role_percentage' => $percentage($role),
                 'catch_all_percentage' => $percentage($catchAll),
                 'estimated_bounce_exposure' => $percentage($notClean),
+                'estimated_list_risk' => $estimatedRisk,
                 'campaign_readiness' => $total === 0 ? 'insufficient_data' : ($notClean === 0 ? 'no_flags_found' : 'needs_review'),
                 'recommended_actions' => $actions,
                 'computed_at' => now(),
