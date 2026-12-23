@@ -84,6 +84,25 @@ class VerificationWorkflowTest extends TestCase
             ->assertNotFound();
     }
 
+    public function test_result_page_shows_quality_and_mailbox_confidence_separately(): void
+    {
+        $user = User::factory()->create();
+        $verification = $user->verifications()->create([
+            'email' => 'person@example.test', 'syntax_status' => 'pass', 'domain_status' => 'pass',
+            'mx_status' => 'pass', 'smtp_status' => 'accepted', 'mailbox_confidence' => 'unconfirmed',
+            'status' => EmailVerification::STATUS_CLEAN,
+            'remarks' => 'No known negative signals were found; SMTP does not confirm mailbox existence.',
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('verifications.show', $verification))
+            ->assertOk()
+            ->assertSee('Clean')
+            ->assertSee('Mailbox: Unconfirmed')
+            ->assertSee('Clean means no known negative signals were found.')
+            ->assertSee('Acceptance is inconclusive and never proves mailbox existence');
+    }
+
     public function test_invalid_syntax_is_dirty_and_never_marked_clean(): void
     {
         $result = app(EmailVerificationService::class)->verify('broken-address');

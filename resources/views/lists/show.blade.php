@@ -6,11 +6,17 @@
 <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
     <div><p class="eyebrow mb-2">Email list · {{ strtoupper($emailList->file_type) }}</p><h1 class="page-title h2 mb-1">{{ $emailList->name }}</h1><p class="text-secondary mb-0">{{ $emailList->original_filename }}</p></div>
     @if ($emailList->status === 'completed')
-        <form class="d-flex gap-2" method="GET" action="{{ route('lists.export', $emailList) }}">
-            <select class="form-select" name="status" aria-label="Export status"><option value="all">All results</option><option value="clean">Clean</option><option value="dirty">Dirty</option><option value="risky">Risky</option><option value="unknown">Unknown</option></select>
-            <select class="form-select" name="format" aria-label="Export format"><option value="csv">CSV</option><option value="xlsx">XLSX</option><option value="json">JSON</option></select>
-            <button class="btn btn-outline-primary" type="submit">Export</button>
-        </form>
+        <div class="d-flex flex-wrap gap-2">
+            <form class="d-flex gap-2" method="GET" action="{{ route('lists.export', $emailList) }}">
+                <select class="form-select" name="status" aria-label="Export status"><option value="all">All results</option><option value="clean">Clean</option><option value="dirty">Dirty</option><option value="risky">Risky</option><option value="unknown">Unknown</option></select>
+                <select class="form-select" name="format" aria-label="Export format"><option value="csv">CSV</option><option value="xlsx">XLSX</option><option value="json">JSON</option></select>
+                <button class="btn btn-outline-primary" type="submit">Export</button>
+            </form>
+            <form method="POST" action="{{ route('lists.reverify', $emailList) }}">
+                @csrf
+                <button class="btn btn-outline-secondary" type="submit">Re-verify list</button>
+            </form>
+        </div>
     @endif
 </div>
 @if (session('status')) <div class="alert alert-success">{{ session('status') }}</div> @endif
@@ -59,10 +65,10 @@
     </section>
     <section class="content-panel p-3">
         <div class="table-responsive"><table class="table table-sm align-middle mb-0">
-            <thead><tr>@foreach ($emailList->original_columns as $column)<th>{{ $column }}</th>@endforeach<th>Syntax</th><th>Domain</th><th>MX</th><th>SMTP</th><th>Spam trap</th><th>Suppression</th><th>Disposable</th><th>Role-based</th><th>Catch-all</th><th>Status</th><th>Remarks</th></tr></thead>
+            <thead><tr>@foreach ($emailList->original_columns as $column)<th>{{ $column }}</th>@endforeach<th>Syntax</th><th>Domain</th><th>MX</th><th>SMTP</th><th>Mailbox confidence</th><th>Spam trap</th><th>Suppression</th><th>Disposable</th><th>Role-based</th><th>Catch-all</th><th>Status</th><th>Remarks</th></tr></thead>
             <tbody>
             @forelse ($verifications as $verification)
-                <tr>@foreach ($emailList->original_columns as $index => $column)<td>{{ $verification->source_data[$index] ?? '' }}</td>@endforeach<td>{{ $verification->syntax_status }}</td><td>{{ $verification->domain_status }}</td><td>{{ $verification->mx_status }}</td><td>{{ $verification->smtp_status }}</td><td>{{ $verification->spam_trap_status }}</td><td>{{ $verification->suppression_status }}</td><td>{{ $verification->disposable_status }}</td><td>{{ $verification->role_status }}</td><td>{{ $verification->catch_all_status }}</td><td><span class="result-chip status-{{ strtolower($verification->status) }}">{{ $verification->status }}</span></td><td>{{ $verification->remarks }}</td></tr>
+                <tr>@foreach ($emailList->original_columns as $index => $column)<td>{{ $verification->source_data[$index] ?? '' }}</td>@endforeach<td>{{ $verification->syntax_status }}</td><td>{{ $verification->domain_status }}</td><td>{{ $verification->mx_status }}</td><td>{{ $verification->smtp_status }}</td><td>{{ ucfirst($verification->mailbox_confidence) }}</td><td>{{ $verification->spam_trap_status }}</td><td>{{ $verification->suppression_status }}</td><td>{{ $verification->disposable_status }}</td><td>{{ $verification->role_status }}</td><td>{{ $verification->catch_all_status }}</td><td><span class="result-chip status-{{ strtolower($verification->status) }}">{{ $verification->status }}</span></td><td>{{ $verification->remarks }}</td></tr>
             @empty
                 <tr><td colspan="{{ count($emailList->original_columns) + 12 }}" class="text-center text-secondary py-4">No verification rows match this filter.</td></tr>
             @endforelse

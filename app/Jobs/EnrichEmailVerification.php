@@ -39,9 +39,14 @@ class EnrichEmailVerification implements ShouldQueue
             'syntax_status', 'domain_status', 'mx_status', 'spam_trap_status',
             'suppression_status', 'disposable_status', 'role_status', 'catch_all_status',
         ]);
+        $signals['syntax_evidence'] = $verification->evidence()->where('layer', 'syntax')->latest('id')->first()?->only([
+            'status', 'is_conclusive',
+        ]);
         $signals['smtp_status'] = $layers['smtp']['status'];
         $signals['domain_status'] = $layers['domain_status'];
         $signals['mx_status'] = $layers['mx_status'];
+        $signals['domain_evidence'] = $layers['domain_evidence'];
+        $signals['mx_evidence'] = $layers['mx_evidence'];
         $signals['catch_all_status'] = $layers['catch_all']['status'];
         $signals['smtp_evidence'] = $layers['smtp'];
         $signals['catch_all_evidence'] = $layers['catch_all'];
@@ -52,6 +57,7 @@ class EnrichEmailVerification implements ShouldQueue
                 'domain_status' => $layers['domain_status'],
                 'mx_status' => $layers['mx_status'],
                 'smtp_status' => $layers['smtp']['status'],
+                'mailbox_confidence' => $classification['mailbox_confidence'] ?? 'unconfirmed',
                 'catch_all_status' => $layers['catch_all']['status'],
                 'status' => $classification['status'],
                 'remarks' => $classification['remarks'],
@@ -85,6 +91,7 @@ class EnrichEmailVerification implements ShouldQueue
                     'domain_status' => $verification->domain_status === 'not_checked' ? 'unknown' : $verification->domain_status,
                     'mx_status' => $verification->mx_status === 'not_checked' ? 'unknown' : $verification->mx_status,
                     'smtp_status' => 'unknown',
+                    'mailbox_confidence' => 'unconfirmed',
                     'catch_all_status' => 'unknown',
                 ]);
             }

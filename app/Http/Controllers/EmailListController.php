@@ -5,12 +5,16 @@ namespace App\Http\Controllers;
 use App\Exports\EmailListExport;
 use App\Imports\CaptureListHeadingsImport;
 use App\Jobs\ProcessEmailList;
+use App\Jobs\ReverifyEmailList;
 use App\Models\EmailList;
 use App\Models\EmailVerification;
 use App\Models\VerificationJob;
+use App\Services\EmailListInsightService;
+use Illuminate\Bus\Batch;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -185,6 +189,36 @@ class EmailListController extends Controller
         return redirect()->route('lists.show', $emailList)->with('status', 'List queued for verification.');
     }
 
+    public function reverify(Request $request, EmailList $emailList): RedirectResponse
+    {
+        $this->authorizeList($request, $emailList);
+        abort_unless($emailList->status === 'completed', 409);
+
+        $verificationCount = $emailList->verifications()
+            ->where('email', '<>', '')
+            ->count();
+
+        if ($verificationCount === 0) {
+            return redirect()->route('lists.show', $emailList)->with('status', 'No saved email addresses are available to re-verify.');
+        }
+
+        $runUuid = (string) Str::uuid();
+        $listId = $emailList->id;
+
+        Bus::batch([new ReverifyEmailList($listId, $runUuid)])
+            ->name('Re-verify email list '.$listId)
+            ->allowFailures()
+            ->finally(function (Batch $batch) use ($listId): void {
+                $list = EmailList::query()->find($listId);
+                if ($list) {
+                    app(EmailListInsightService::class)->recompute($list);
+                }
+            })
+            ->dispatch();
+
+        return redirect()->route('lists.show', $emailList)->with('status', 'Re-verification queued for '.$verificationCount.' saved email addresses. Previous evidence will be preserved.');
+    }
+
     public function progress(Request $request, EmailList $emailList): JsonResponse
     {
         $this->authorizeList($request, $emailList);
@@ -226,6 +260,7 @@ class EmailListController extends Controller
                         'domain' => $verification->domain_status,
                         'mx' => $verification->mx_status,
                         'smtp' => $verification->smtp_status,
+                        'mailbox_confidence' => $verification->mailbox_confidence,
                         'spam_trap' => $verification->spam_trap_status,
                         'disposable' => $verification->disposable_status,
                         'role_based' => $verification->role_status,

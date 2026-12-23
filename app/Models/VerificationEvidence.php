@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class VerificationEvidence extends Model
 {
     protected $fillable = [
-        'email_verification_id', 'layer', 'source', 'status', 'response_code',
+        'email_verification_id', 'layer', 'run_uuid', 'source', 'status', 'response_code',
         'response_message', 'verified_at', 'error_details', 'is_conclusive', 'metadata',
     ];
 

@@ -4,13 +4,18 @@ namespace Tests\Feature;
 
 use App\Exports\EmailListExport;
 use App\Jobs\ProcessEmailList;
+use App\Jobs\ReverifyEmailList;
+use App\Jobs\ReverifyEmailVerification;
 use App\Models\CreditTransaction;
 use App\Models\EmailList;
 use App\Models\EmailVerification;
 use App\Models\User;
+use App\Services\EmailVerificationService;
 use App\Services\EmailListRowProcessor;
+use App\Services\VerificationEvidenceWriter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Artisan;
@@ -77,6 +82,79 @@ class EmailListWorkflowTest extends TestCase
 
         $this->actingAs($other)->get(route('lists.show', $list))->assertNotFound();
         $this->actingAs($other)->get(route('lists.progress', $list))->assertNotFound();
+    }
+
+    public function test_completed_list_can_queue_reverification_of_saved_addresses(): void
+    {
+        Bus::fake();
+        $user = User::factory()->create();
+        $list = $user->emailLists()->create([
+            'name' => 'Archive', 'original_filename' => 'archive.csv',
+            'file_path' => '', 'file_type' => 'csv', 'original_columns' => ['Email'],
+            'email_column_index' => 0, 'status' => 'completed',
+        ]);
+        $list->verifications()->create(['user_id' => $user->id, 'email' => 'person@example.test']);
+        $list->verifications()->create(['user_id' => $user->id, 'email' => '']);
+
+        $this->actingAs($user)
+            ->post(route('lists.reverify', $list))
+            ->assertRedirect(route('lists.show', $list))
+            ->assertSessionHas('status', 'Re-verification queued for 1 saved email addresses. Previous evidence will be preserved.');
+
+        Bus::assertBatched(fn ($batch): bool => $batch->name === 'Re-verify email list '.$list->id
+            && $batch->jobs->first() instanceof ReverifyEmailList);
+        $this->get(route('lists.show', $list))
+            ->assertOk()
+            ->assertSee('Mailbox confidence')
+            ->assertSee('Unconfirmed')
+            ->assertSee('Re-verify list');
+    }
+
+    public function test_reverification_updates_existing_row_and_appends_evidence_without_charging(): void
+    {
+        $user = User::factory()->create(['credits' => 7]);
+        $list = $user->emailLists()->create([
+            'name' => 'Archive', 'original_filename' => 'archive.csv',
+            'file_path' => '', 'file_type' => 'csv', 'original_columns' => ['Email'],
+            'email_column_index' => 0, 'status' => 'completed',
+        ]);
+        $verification = $list->verifications()->create([
+            'user_id' => $user->id, 'email' => 'person@example.test',
+            'status' => 'Unknown', 'smtp_status' => 'not_checked',
+        ]);
+        $verification->evidence()->create([
+            'layer' => 'smtp', 'source' => 'old-run', 'status' => 'not_checked',
+            'response_message' => 'Historical evidence', 'is_conclusive' => false,
+        ]);
+        $runUuid = (string) \Illuminate\Support\Str::uuid();
+        $result = [
+            'email' => 'person@example.test', 'syntax_status' => 'pass', 'domain_status' => 'pass',
+            'mx_status' => 'pass', 'smtp_status' => 'accepted', 'mailbox_confidence' => 'unconfirmed',
+            'spam_trap_status' => 'unknown', 'suppression_status' => 'not_suppressed',
+            'disposable_status' => 'not_detected', 'role_status' => 'not_detected',
+            'catch_all_status' => 'unknown', 'status' => 'Clean',
+            'remarks' => 'No known negative signals were found.',
+            'evidence' => [
+                'smtp' => ['source' => 'new-run', 'status' => 'accepted', 'response_message' => 'Inconclusive', 'is_conclusive' => false],
+            ],
+        ];
+        $verifier = \Mockery::mock(EmailVerificationService::class);
+        $verifier->shouldReceive('verify')->once()->with('person@example.test', \Mockery::type(User::class))->andReturn($result);
+
+        (new ReverifyEmailVerification($verification->id, $runUuid))->handle($verifier, app(VerificationEvidenceWriter::class));
+
+        $this->assertSame('Clean', $verification->fresh()->status);
+        $this->assertSame('unconfirmed', $verification->fresh()->mailbox_confidence);
+        $this->assertSame(2, $verification->evidence()->where('layer', 'smtp')->count());
+        $this->assertDatabaseHas('verification_evidence', [
+            'email_verification_id' => $verification->id,
+            'layer' => 'smtp', 'source' => 'old-run', 'response_message' => 'Historical evidence',
+        ]);
+        $this->assertDatabaseHas('verification_evidence', [
+            'email_verification_id' => $verification->id,
+            'layer' => 'smtp', 'source' => 'new-run', 'run_uuid' => $runUuid,
+        ]);
+        $this->assertSame(7, $user->fresh()->credits);
     }
 
     public function test_all_lists_page_shows_owned_lists_with_search_and_status_filters(): void

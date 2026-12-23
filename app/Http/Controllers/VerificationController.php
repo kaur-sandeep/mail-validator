@@ -97,6 +97,7 @@ class VerificationController extends Controller
         return response()->json([
             'status' => $verification->status,
             'smtp_status' => $verification->smtp_status,
+            'mailbox_confidence' => $verification->mailbox_confidence,
             'catch_all_status' => $verification->catch_all_status,
             'pending' => $verification->domain_status === 'not_checked'
                 || $verification->mx_status === 'not_checked'

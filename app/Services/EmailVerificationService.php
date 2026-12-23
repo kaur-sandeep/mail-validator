@@ -30,6 +30,7 @@ class EmailVerificationService
             'disposable_status' => 'unknown',
             'role_status' => 'unknown',
             'catch_all_status' => 'unknown',
+            'mailbox_confidence' => 'unconfirmed',
             'status' => EmailVerification::STATUS_UNKNOWN,
             'remarks' => '',
             'evidence' => [],
@@ -44,9 +45,7 @@ class EmailVerificationService
 
         if (! $syntaxValid) {
             $result['evidence'] = $evidence;
-            $result['status'] = config('verification.classification.dirty_on_syntax_failure')
-                ? EmailVerification::STATUS_DIRTY
-                : EmailVerification::STATUS_UNKNOWN;
+            $result['status'] = EmailVerification::STATUS_DIRTY;
             $result['remarks'] = 'The address does not have valid email syntax.';
 
             return $result;
@@ -135,63 +134,73 @@ class EmailVerificationService
     public function classify(array $result): array
     {
         $smtp = $result['smtp_evidence'] ?? ['status' => $result['smtp_status'] ?? 'not_checked', 'is_conclusive' => false];
-        $catchAll = $result['catch_all_evidence'] ?? ['status' => $result['catch_all_status'] ?? 'unknown', 'is_conclusive' => false];
+        $mailboxConfidence = $smtp['status'] === 'rejected' && ($smtp['is_conclusive'] ?? false)
+            ? 'rejected'
+            : 'unconfirmed';
+        $classification = ['mailbox_confidence' => $mailboxConfidence];
 
         if (($result['syntax_status'] ?? 'unknown') === 'fail') {
-            return [
-                'status' => config('verification.classification.dirty_on_syntax_failure') ? EmailVerification::STATUS_DIRTY : EmailVerification::STATUS_UNKNOWN,
-                'remarks' => 'The address does not have valid email syntax.',
-            ];
+            return array_merge($classification, ['status' => EmailVerification::STATUS_DIRTY, 'remarks' => 'The address does not have valid email syntax.']);
         }
 
-        if ((($result['domain_status'] ?? 'unknown') === 'fail' || ($result['mx_status'] ?? 'unknown') === 'fail')
-            && config('verification.classification.dirty_on_missing_domain')) {
-            return ['status' => EmailVerification::STATUS_DIRTY, 'remarks' => 'No domain address or mail-routing records were found.'];
+        if (($result['domain_status'] ?? 'unknown') === 'fail') {
+            return array_merge($classification, ['status' => EmailVerification::STATUS_DIRTY, 'remarks' => 'No domain DNS records were found.']);
         }
 
-        if ($smtp['status'] === 'rejected' && ($smtp['is_conclusive'] ?? false)) {
-            return ['status' => EmailVerification::STATUS_DIRTY, 'remarks' => 'The MX server returned an explicit mailbox-unavailable response. SMTP policy may still affect accuracy.'];
+        if (($result['mx_status'] ?? 'unknown') === 'fail') {
+            return array_merge($classification, ['status' => EmailVerification::STATUS_DIRTY, 'remarks' => 'No usable mail-routing configuration was found.']);
         }
 
-        if ((($result['suppression_status'] ?? 'unknown') === 'suppressed' && config('verification.classification.risky_on_suppression'))
-            || ($result['disposable_status'] === 'detected' && config('verification.classification.risky_on_disposable'))
-            || ($result['role_status'] === 'detected' && config('verification.classification.risky_on_role'))
-            || (($result['catch_all_status'] ?? 'unknown') === 'catch_all' && config('verification.classification.risky_on_catch_all'))
-            || $result['spam_trap_status'] === 'detected') {
-            return ['status' => EmailVerification::STATUS_RISKY, 'remarks' => $this->riskReason($result)];
+        if (($result['spam_trap_status'] ?? 'unknown') === 'detected') {
+            return array_merge($classification, ['status' => EmailVerification::STATUS_DIRTY, 'remarks' => 'The address matched a known spam-trap record.']);
         }
 
-        if ($this->hasConclusiveCleanEvidence($result, $smtp, $catchAll)) {
-            return ['status' => EmailVerification::STATUS_CLEAN, 'remarks' => 'All configured checks returned conclusive clean evidence.'];
+        if ($mailboxConfidence === 'rejected') {
+            return array_merge($classification, ['status' => EmailVerification::STATUS_DIRTY, 'remarks' => 'The MX server returned a reliable explicit mailbox-unavailable response.']);
         }
 
-        return ['status' => EmailVerification::STATUS_UNKNOWN, 'remarks' => 'No dirty or risky signal was found, but mailbox existence or reputation remains inconclusive.'];
+        if (($result['suppression_status'] ?? 'unknown') === 'suppressed'
+            || ($result['disposable_status'] ?? 'unknown') === 'detected'
+            || ($result['role_status'] ?? 'unknown') === 'detected'
+            || ($result['catch_all_status'] ?? 'unknown') === 'catch_all') {
+            return array_merge($classification, ['status' => EmailVerification::STATUS_RISKY, 'remarks' => $this->riskReason($result)]);
+        }
+
+        if (($result['syntax_status'] ?? 'unknown') !== 'pass'
+            || ($result['domain_status'] ?? 'unknown') !== 'pass'
+            || ! in_array($result['mx_status'] ?? 'unknown', ['pass', 'fallback'], true)) {
+            return array_merge($classification, ['status' => EmailVerification::STATUS_UNKNOWN, 'remarks' => 'Required syntax, domain, or mail-routing evidence is missing or inconclusive.']);
+        }
+
+        $evidence = $result['evidence'] ?? [];
+        $syntaxEvidence = $result['syntax_evidence'] ?? $evidence['syntax'] ?? null;
+        $domainEvidence = $result['domain_evidence'] ?? $evidence['domain'] ?? null;
+        $mxEvidence = $result['mx_evidence'] ?? $evidence['mx'] ?? null;
+        $essentialChecks = [
+            [$syntaxEvidence, $result['syntax_status']],
+            [$domainEvidence, $result['domain_status']],
+            [$mxEvidence, $result['mx_status']],
+        ];
+        foreach ($essentialChecks as [$essentialEvidence, $expectedStatus]) {
+            if (! is_array($essentialEvidence)
+                || ! ($essentialEvidence['is_conclusive'] ?? false)
+                || ($essentialEvidence['status'] ?? null) !== $expectedStatus) {
+                return array_merge($classification, ['status' => EmailVerification::STATUS_UNKNOWN, 'remarks' => 'Required syntax, domain, or mail-routing evidence is missing or inconclusive.']);
+            }
+        }
+
+        return array_merge($classification, ['status' => EmailVerification::STATUS_CLEAN, 'remarks' => 'No known negative signals were found; SMTP does not confirm mailbox existence.']);
     }
 
     private function riskReason(array $result): string
     {
         $reasons = [];
-        if ($result['spam_trap_status'] === 'detected') $reasons[] = 'matched a known spam-trap reputation entry';
-        if ($result['suppression_status'] === 'suppressed') $reasons[] = 'is present on a complaint, unsubscribe, or user suppression list';
-        if ($result['disposable_status'] === 'detected') $reasons[] = 'uses a domain in the local disposable-domain dataset';
-        if ($result['role_status'] === 'detected') $reasons[] = 'uses a configured role-mailbox prefix';
-        if ($result['catch_all_status'] === 'catch_all') $reasons[] = 'the domain appears to accept random recipients';
+        if (($result['spam_trap_status'] ?? 'unknown') === 'detected') $reasons[] = 'matched a known spam-trap reputation entry';
+        if (($result['suppression_status'] ?? 'unknown') === 'suppressed') $reasons[] = 'is present on a complaint, unsubscribe, or user suppression list';
+        if (($result['disposable_status'] ?? 'unknown') === 'detected') $reasons[] = 'uses a domain in the local disposable-domain dataset';
+        if (($result['role_status'] ?? 'unknown') === 'detected') $reasons[] = 'uses a configured role-mailbox prefix';
+        if (($result['catch_all_status'] ?? 'unknown') === 'catch_all') $reasons[] = 'the domain appears to accept random recipients';
 
         return 'Risky because the address '.implode('; ', $reasons).'.';
-    }
-
-    private function hasConclusiveCleanEvidence(array $result, array $smtp, array $catchAll): bool
-    {
-        return config('verification.classification.clean_requires_conclusive_smtp')
-            && $result['domain_status'] === 'pass'
-            && $result['mx_status'] === 'pass'
-            && $result['disposable_status'] === 'not_detected'
-            && $result['role_status'] === 'not_detected'
-            && $result['suppression_status'] === 'not_suppressed'
-            && $result['spam_trap_status'] === 'not_detected'
-            && $result['catch_all_status'] === 'not_catch_all'
-            && $smtp['status'] === 'accepted'
-            && ($smtp['is_conclusive'] ?? false)
-            && ($catchAll['is_conclusive'] ?? false);
     }
 }

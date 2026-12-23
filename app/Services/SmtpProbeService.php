@@ -59,6 +59,13 @@ class SmtpProbeService
             }
         }
 
+        if (in_array($last['status'], ['blocked', 'temporary'], true)) {
+            $last['metadata'] = array_merge($last['metadata'] ?? [], ['probe_outcome' => $last['status']]);
+            $last['status'] = 'unknown';
+            $last['is_conclusive'] = false;
+            $last['response_message'] .= ' Mailbox status remains unconfirmed.';
+        }
+
         return $last;
     }
 

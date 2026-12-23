@@ -173,7 +173,7 @@ class SelfHostedVerificationTest extends TestCase
         $this->assertTrue($secondary->closed);
     }
 
-    public function test_catch_all_compares_target_and_random_recipient_but_remains_inconclusive(): void
+    public function test_catch_all_comparison_stays_unknown_when_smtp_responses_are_inconclusive(): void
     {
         config([
             'verification.smtp_enabled' => true,
@@ -197,10 +197,36 @@ class SelfHostedVerificationTest extends TestCase
         $target = $smtp->verify('person@example.test', ['mx.example.test']);
         $catchAll = (new CatchAllDetectionService($smtp))->check('example.test', 'person@example.test', $target, ['mx.example.test']);
 
-        $this->assertSame('catch_all', $catchAll['status']);
+        $this->assertSame('unknown', $catchAll['status']);
         $this->assertFalse($catchAll['is_conclusive']);
         $this->assertStringContainsString('not proof that the mailbox exists', $target['response_message']);
+        $this->assertStringContainsString('cannot conclusively establish catch-all behavior', $catchAll['response_message']);
         $this->assertStringStartsWith('RCPT TO:<', $randomConnection->commands[2]);
+    }
+
+    public function test_smtp_temporary_and_blocked_probes_are_reported_as_unknown(): void
+    {
+        config([
+            'verification.smtp_enabled' => true,
+            'verification.smtp_mail_from' => 'validator@example.test',
+            'verification.smtp_helo_domain' => 'mailgauge.example.test',
+            'verification.smtp_max_checks_per_minute' => 10,
+            'verification.smtp_retries' => 0,
+        ]);
+        RateLimiter::clear('verification:smtp:global');
+        $timeout = (new SmtpProbeService(new FakeSmtpConnectionFactory([
+            new FakeSmtpConnection([$this->smtpReply(421, 'try again later')]),
+        ])))->verify('person@example.test', ['mx.example.test']);
+        $blocked = (new SmtpProbeService(new FakeSmtpConnectionFactory([
+            new FakeSmtpConnection([$this->smtpReply(550, 'probing refused')]),
+        ])))->verify('person@example.test', ['mx.example.test']);
+
+        $this->assertSame('unknown', $timeout['status']);
+        $this->assertSame('temporary', $timeout['metadata']['probe_outcome']);
+        $this->assertSame('unknown', $blocked['status']);
+        $this->assertSame('blocked', $blocked['metadata']['probe_outcome']);
+        $this->assertFalse($timeout['is_conclusive']);
+        $this->assertFalse($blocked['is_conclusive']);
     }
 
     public function test_disposable_dataset_updater_records_cc0_source_and_matches_subdomains(): void
@@ -328,18 +354,66 @@ class SelfHostedVerificationTest extends TestCase
         ]);
     }
 
-    public function test_accepted_smtp_and_uncertain_layers_never_classify_as_clean(): void
+    public function test_classification_separates_quality_from_mailbox_confidence(): void
     {
-        $result = app(EmailVerificationService::class)->classify([
+        $base = [
             'syntax_status' => 'pass', 'domain_status' => 'pass', 'mx_status' => 'pass',
             'disposable_status' => 'not_detected', 'role_status' => 'not_detected',
             'suppression_status' => 'not_suppressed', 'spam_trap_status' => 'unknown',
-            'smtp_status' => 'accepted', 'catch_all_status' => 'not_catch_all',
-            'smtp_evidence' => ['status' => 'accepted', 'is_conclusive' => false],
-            'catch_all_evidence' => ['status' => 'not_catch_all', 'is_conclusive' => false],
-        ]);
+            'smtp_status' => 'not_checked', 'catch_all_status' => 'unknown',
+            'evidence' => [
+                'syntax' => ['status' => 'pass', 'is_conclusive' => true],
+                'domain' => ['status' => 'pass', 'is_conclusive' => true],
+                'mx' => ['status' => 'pass', 'is_conclusive' => true],
+            ],
+        ];
+        $cases = [
+            'inconclusive network checks' => [[], 'Clean', 'unconfirmed'],
+            'accepted SMTP remains unconfirmed' => [[
+                'smtp_status' => 'accepted',
+                'smtp_evidence' => ['status' => 'accepted', 'is_conclusive' => false],
+                'catch_all_status' => 'unknown',
+            ], 'Clean', 'unconfirmed'],
+            'implicit MX fallback is usable' => [[
+                'mx_status' => 'fallback', 'evidence' => ['mx' => ['status' => 'fallback']],
+            ], 'Clean', 'unconfirmed'],
+            'invalid syntax' => [['syntax_status' => 'fail'], 'Dirty', 'unconfirmed'],
+            'missing syntax evidence' => [['syntax_status' => 'unknown'], 'Unknown', 'unconfirmed'],
+            'nonexistent domain' => [['domain_status' => 'fail'], 'Dirty', 'unconfirmed'],
+            'missing domain evidence' => [['domain_status' => 'unknown'], 'Unknown', 'unconfirmed'],
+            'no usable MX' => [['mx_status' => 'fail'], 'Dirty', 'unconfirmed'],
+            'missing MX evidence' => [['mx_status' => 'not_checked'], 'Unknown', 'unconfirmed'],
+            'inconclusive essential evidence' => [[
+                'evidence' => ['domain' => ['is_conclusive' => false]],
+            ], 'Unknown', 'unconfirmed'],
+            'mismatched essential evidence' => [[
+                'evidence' => ['mx' => ['status' => 'fail']],
+            ], 'Unknown', 'unconfirmed'],
+            'known spam trap' => [['spam_trap_status' => 'detected'], 'Dirty', 'unconfirmed'],
+            'reliable SMTP rejection' => [[
+                'smtp_status' => 'rejected',
+                'smtp_evidence' => ['status' => 'rejected', 'is_conclusive' => true],
+            ], 'Dirty', 'rejected'],
+            'inconclusive SMTP rejection' => [[
+                'smtp_status' => 'rejected',
+                'smtp_evidence' => ['status' => 'rejected', 'is_conclusive' => false],
+            ], 'Clean', 'unconfirmed'],
+            'disposable address' => [['disposable_status' => 'detected'], 'Risky', 'unconfirmed'],
+            'role-based address' => [['role_status' => 'detected'], 'Risky', 'unconfirmed'],
+            'known catch-all' => [['catch_all_status' => 'catch_all'], 'Risky', 'unconfirmed'],
+            'suppressed address' => [['suppression_status' => 'suppressed'], 'Risky', 'unconfirmed'],
+        ];
 
-        $this->assertSame('Unknown', $result['status']);
+        foreach ($cases as $name => [$overrides, $expectedStatus, $expectedConfidence]) {
+            $result = app(EmailVerificationService::class)->classify(array_replace_recursive($base, $overrides));
+
+            $this->assertSame($expectedStatus, $result['status'], $name);
+            $this->assertSame($expectedConfidence, $result['mailbox_confidence'], $name);
+        }
+
+        config(['verification.classification.risky_on_suppression' => false]);
+        $suppressed = app(EmailVerificationService::class)->classify(array_merge($base, ['suppression_status' => 'suppressed']));
+        $this->assertSame('Risky', $suppressed['status']);
     }
 
     private function smtpReply(int $code, string $message): array

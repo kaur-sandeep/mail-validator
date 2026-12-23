@@ -19,7 +19,7 @@ class EmailVerification extends Model
     protected $fillable = [
         'user_id', 'email_list_id', 'source_row_number', 'email', 'syntax_status',
         'domain_status', 'mx_status', 'smtp_status', 'spam_trap_status', 'suppression_status',
-        'disposable_status', 'role_status', 'catch_all_status', 'status',
+        'disposable_status', 'role_status', 'catch_all_status', 'mailbox_confidence', 'status',
         'remarks', 'source_data',
     ];
 
