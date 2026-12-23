@@ -1,0 +1,50 @@
+@import 'bootstrap/dist/css/bootstrap.min.css';
+
+:root {
+    --ink: #19241f;
+    --muted: #6b7770;
+    --paper: #f6f7f2;
+    --white: #ffffff;
+    --green: #1d6a4b;
+    --green-deep: #124833;
+    --lime: #c7e778;
+    --line: #e1e7df;
+    --serif: Georgia, 'Times New Roman', serif;
+}
+
+body {
+    min-height: 100vh;
+    color: var(--ink);
+    background: var(--paper);
+    font-family: 'Aptos', 'Segoe UI', sans-serif;
+}
+
+a { color: var(--green); }
+.app-shell { min-height: 100vh; }
+.side-rail { background: var(--green-deep); color: #e9f4e7; }
+.brand-mark { color: var(--lime); font-family: var(--serif); font-size: 1.25rem; }
+.side-link { color: #bed0c2; text-decoration: none; border-radius: .4rem; padding: .65rem .75rem; display: block; }
+.side-link:hover, .side-link.active { color: #fff; background: rgb(255 255 255 / 10%); }
+.main-content { max-width: 1440px; }
+.page-title { font-family: var(--serif); letter-spacing: 0; }
+.stat-panel, .content-panel { background: var(--white); border: 1px solid var(--line); border-radius: .5rem; }
+.stat-number { font-family: var(--serif); font-size: 2rem; line-height: 1; }
+.eyebrow { color: var(--muted); font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.btn-primary { --bs-btn-bg: var(--green); --bs-btn-border-color: var(--green); --bs-btn-hover-bg: var(--green-deep); --bs-btn-hover-border-color: var(--green-deep); }
+.form-control:focus, .form-select:focus { border-color: var(--green); box-shadow: 0 0 0 .2rem rgb(29 106 75 / 15%); }
+.auth-wrap { min-height: 100vh; background: linear-gradient(135deg, #eff4e9, #fff 60%, #e6f0e8); }
+.auth-panel { width: min(100% - 2rem, 460px); background: #fff; border: 1px solid var(--line); border-radius: .5rem; }
+.auth-panel .brand-mark { color: var(--green-deep); }
+.chart-track { height: 7rem; display: flex; align-items: end; gap: .35rem; }
+.chart-bar { flex: 1; min-width: .4rem; background: #89b879; border-radius: .2rem .2rem 0 0; transition: height .3s ease; }
+.result-chip { border-radius: 999px; padding: .35rem .7rem; font-size: .78rem; font-weight: 700; }
+.status-clean { background: #e5f3e8; color: #216a3c; }
+.status-dirty { background: #fbe8e5; color: #a33c32; }
+.status-risky { background: #fbf1d8; color: #815a11; }
+.status-unknown { background: #e9eeec; color: #53635b; }
+
+@media (max-width: 767.98px) {
+    .side-rail { min-height: auto; }
+    .side-nav { display: flex; gap: .25rem; overflow-x: auto; }
+    .side-link { white-space: nowrap; }
+}
