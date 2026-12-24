@@ -25,33 +25,14 @@ class CatchAllDetectionService
             $randomEmail = Str::lower(Str::random(24)).'@'.$domain;
         }
 
-        // $randomResult = $this->smtp->verify($randomEmail, $mxHosts);
-        // return $this->result('unknown', 'SMTP recipient responses cannot conclusively establish catch-all behavior or normal mailbox status.', [
-        //     'target_response_code' => $targetResult['response_code'] ?? null,
-        //     'random_response_code' => $randomResult['response_code'] ?? null,
-        //     'target_probe_status' => $targetResult['status'] ?? 'unknown',
-        //     'random_probe_status' => $randomResult['status'] ?? 'unknown',
-        // ]);
+        $randomResult = $this->smtp->verify($randomEmail, $mxHosts);
 
-       $randomResult = $this->smtp->verify($randomEmail, $mxHosts);
-
-        $randomStatus = $randomResult['status'] ?? 'unknown';
-        $metadata = [
+        return $this->result('unknown', 'SMTP recipient responses cannot conclusively establish catch-all behavior or normal mailbox status.', [
             'target_response_code' => $targetResult['response_code'] ?? null,
             'random_response_code' => $randomResult['response_code'] ?? null,
             'target_probe_status' => $targetResult['status'] ?? 'unknown',
-            'random_probe_status' => $randomStatus,
-        ];
-
-        if ($randomStatus === 'accepted') {
-            return $this->result('catch_all', 'The domain accepted a random recipient.', $metadata);
-        }
-
-        if ($randomStatus === 'rejected') {
-            return $this->result('not_catch_all', 'The domain explicitly rejected a random recipient.', $metadata);
-        }
-
-        return $this->result('unknown', 'The random recipient probe was inconclusive.', $metadata);
+            'random_probe_status' => $randomResult['status'] ?? 'unknown',
+        ]);
     
     }
 

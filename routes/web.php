@@ -27,6 +27,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/lists', [App\Http\Controllers\EmailListController::class, 'index'])->name('lists.index');
     Route::get('/lists/{emailList}', [App\Http\Controllers\EmailListController::class, 'show'])->name('lists.show');
     Route::post('/lists/{emailList}/process', [App\Http\Controllers\EmailListController::class, 'process'])->name('lists.process');
+    Route::post('/lists/{emailList}/stop', [App\Http\Controllers\EmailListController::class, 'stop'])->name('lists.stop');
+    Route::post('/lists/{emailList}/resume', [App\Http\Controllers\EmailListController::class, 'resume'])->name('lists.resume');
     Route::post('/lists/{emailList}/reverify', [App\Http\Controllers\EmailListController::class, 'reverify'])->middleware('throttle:3,1')->name('lists.reverify');
     Route::get('/lists/{emailList}/progress', [App\Http\Controllers\EmailListController::class, 'progress'])->name('lists.progress');
     Route::get('/lists/{emailList}/export', [App\Http\Controllers\EmailListController::class, 'export'])->name('lists.export');

@@ -146,8 +146,6 @@ class EmailVerificationService
         $mailboxConfidence = 'unconfirmed';
         if ($smtp['status'] === 'rejected' && ($smtp['is_conclusive'] ?? false)) {
             $mailboxConfidence = 'rejected';
-        } elseif ($smtp['status'] === 'accepted' && ($result['catch_all_status'] ?? '') === 'not_catch_all') {
-            $mailboxConfidence = 'likely';
         }
         $classification = ['mailbox_confidence' => $mailboxConfidence];
 

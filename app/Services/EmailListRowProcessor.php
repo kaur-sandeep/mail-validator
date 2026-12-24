@@ -18,6 +18,10 @@ class EmailListRowProcessor
 
     public function process(EmailList $list, int $rowNumber, array $values): void
     {
+        if ($list->fresh()->status !== 'processing') {
+            return;
+        }
+
         if ($list->verifications()->where('source_row_number', $rowNumber)->exists()) {
             return;
         }

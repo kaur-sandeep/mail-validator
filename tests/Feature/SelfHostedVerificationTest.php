@@ -374,6 +374,11 @@ class SelfHostedVerificationTest extends TestCase
                 'smtp_evidence' => ['status' => 'accepted', 'is_conclusive' => false],
                 'catch_all_status' => 'unknown',
             ], 'Clean', 'unconfirmed'],
+            'inconclusive catch-all comparison does not raise mailbox confidence' => [[
+                'smtp_status' => 'accepted',
+                'smtp_evidence' => ['status' => 'accepted', 'is_conclusive' => false],
+                'catch_all_status' => 'not_catch_all',
+            ], 'Clean', 'unconfirmed'],
             'implicit MX fallback is usable' => [[
                 'mx_status' => 'fallback', 'evidence' => ['mx' => ['status' => 'fallback']],
             ], 'Clean', 'unconfirmed'],

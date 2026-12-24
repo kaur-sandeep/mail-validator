@@ -29,7 +29,7 @@ class EmailListController extends Controller
     {
         $data = $request->validate([
             'search' => ['nullable', 'string', 'max:120'],
-            'status' => ['nullable', Rule::in(['all', 'needs_column_selection', 'queued', 'processing', 'completed', 'failed'])],
+            'status' => ['nullable', Rule::in(['all', 'needs_column_selection', 'queued', 'processing', 'stopping', 'cancelled', 'completed', 'failed'])],
         ]);
         $lists = $request->user()->emailLists();
         $statusCounts = (clone $lists)
@@ -187,6 +187,69 @@ class EmailListController extends Controller
         ProcessEmailList::dispatch($emailList->id, $jobRecord->id)->afterCommit();
 
         return redirect()->route('lists.show', $emailList)->with('status', 'List queued for verification.');
+    }
+
+    public function stop(Request $request, EmailList $emailList): RedirectResponse
+    {
+        $this->authorizeList($request, $emailList);
+        abort_unless(in_array($emailList->status, ['queued', 'processing'], true), 409);
+
+        $currentStatus = $emailList->status;
+        $wasQueued = $currentStatus === 'queued';
+        $updated = EmailList::query()
+            ->whereKey($emailList->id)
+            ->where('status', $currentStatus)
+            ->update(['status' => $wasQueued ? 'cancelled' : 'stopping']);
+
+        if (! $updated) {
+            return back()->withErrors(['list' => 'The list status changed. Refresh and try again.']);
+        }
+
+        if ($wasQueued) {
+            $emailList->jobs()
+                ->whereIn('status', ['queued', 'processing'])
+                ->latest()
+                ->first()
+                ?->update(['status' => 'cancelled', 'finished_at' => now()]);
+        }
+
+        return back()->with('status', $wasQueued
+            ? 'Queued list cancelled before processing.'
+            : 'Stop requested. The current email will finish before processing stops.');
+    }
+
+    public function resume(Request $request, EmailList $emailList): RedirectResponse
+    {
+        $this->authorizeList($request, $emailList);
+        abort_if($emailList->file_path === '', 410, 'The source upload has expired.');
+        abort_unless($emailList->status === 'cancelled', 409);
+
+        $emailList->update([
+            'status' => 'queued',
+            'completed_at' => null,
+        ]);
+
+        $batchUuid = (string) Str::uuid();
+        $jobRecord = $emailList->jobs()->where('status', 'cancelled')->latest()->first();
+        $jobData = [
+            'batch_uuid' => $batchUuid,
+            'first_row_number' => $emailList->file_type === 'txt' ? 1 : 2,
+            'last_row_number' => max(1, $emailList->total_rows),
+            'status' => 'queued',
+            'failure_reason' => null,
+            'started_at' => null,
+            'finished_at' => null,
+        ];
+
+        if ($jobRecord) {
+            $jobRecord->update($jobData);
+        } else {
+            $jobRecord = $emailList->jobs()->create($jobData);
+        }
+
+        ProcessEmailList::dispatch($emailList->id, $jobRecord->id)->afterCommit();
+
+        return redirect()->route('lists.show', $emailList)->with('status', 'List queued to resume. Previously processed rows will be kept.');
     }
 
     public function reverify(Request $request, EmailList $emailList): RedirectResponse

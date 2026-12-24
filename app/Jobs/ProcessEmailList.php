@@ -35,9 +35,35 @@ class ProcessEmailList implements ShouldQueue
     {
         $list = EmailList::query()->findOrFail($this->emailListId);
         $jobRecord = VerificationJobRecord::query()->findOrFail($this->verificationJobId);
+
+        if (in_array($list->status, ['stopping', 'cancelled'], true)) {
+            $list->update(['status' => 'cancelled']);
+            $jobRecord->update(['status' => 'cancelled', 'finished_at' => now()]);
+
+            return;
+        }
+
+        if ($list->status === 'queued') {
+            $started = EmailList::query()
+                ->whereKey($list->id)
+                ->where('status', 'queued')
+                ->update(['status' => 'processing']);
+            $list->refresh();
+
+            if (! $started) {
+                if (in_array($list->status, ['stopping', 'cancelled'], true)) {
+                    $list->update(['status' => 'cancelled']);
+                    $jobRecord->update(['status' => 'cancelled', 'finished_at' => now()]);
+                }
+
+                return;
+            }
+        } elseif ($list->status !== 'processing') {
+            return;
+        }
+
         $path = Storage::disk('local')->path($list->file_path);
 
-        $list->update(['status' => 'processing']);
         $jobRecord->update([
             'status' => 'processing',
             'attempts' => $jobRecord->attempts + 1,
@@ -56,6 +82,14 @@ class ProcessEmailList implements ShouldQueue
             $list->update(['total_rows' => $counter->count]);
             $jobRecord->update(['last_row_number' => max($jobRecord->first_row_number, $counter->count + 1)]);
             Excel::import(new ListRowsImport($list, $processor), $list->file_path, 'local');
+        }
+
+        if ($list->fresh()->status === 'stopping') {
+            $list->update(['status' => 'cancelled']);
+            $jobRecord->update(['status' => 'cancelled', 'finished_at' => now()]);
+            $insights->recompute($list->fresh());
+
+            return;
         }
 
         $list->update(['status' => 'completed', 'completed_at' => now()]);

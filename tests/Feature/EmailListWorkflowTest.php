@@ -10,6 +10,7 @@ use App\Models\CreditTransaction;
 use App\Models\EmailList;
 use App\Models\EmailVerification;
 use App\Models\User;
+use App\Models\VerificationJob;
 use App\Services\EmailVerificationService;
 use App\Services\EmailListRowProcessor;
 use App\Services\VerificationEvidenceWriter;
@@ -91,6 +92,106 @@ class EmailListWorkflowTest extends TestCase
         ]);
     }
 
+    public function test_queued_list_can_be_stopped_before_processing(): void
+    {
+        $user = User::factory()->create();
+        $list = $user->emailLists()->create([
+            'name' => 'Queued list', 'original_filename' => 'queued.csv',
+            'file_path' => '', 'file_type' => 'csv', 'original_columns' => ['Email'],
+            'email_column_index' => 0, 'status' => 'queued',
+        ]);
+        $job = $list->jobs()->create([
+            'batch_uuid' => (string) \Illuminate\Support\Str::uuid(),
+            'first_row_number' => 2, 'last_row_number' => 3, 'status' => 'queued',
+        ]);
+
+        $this->actingAs($user)->get(route('lists.index'))->assertOk()->assertSee('Stop');
+        $this->actingAs($user)->from(route('lists.index'))->post(route('lists.stop', $list))
+            ->assertRedirect(route('lists.index'))
+            ->assertSessionHas('status', 'Queued list cancelled before processing.');
+
+        $this->assertSame('cancelled', $list->fresh()->status);
+        $this->assertSame('cancelled', $job->fresh()->status);
+        (new ProcessEmailList($list->id, $job->id))->handle(
+            app(EmailListRowProcessor::class),
+            app(\App\Services\EmailListInsightService::class),
+        );
+        $this->assertSame(0, $list->verifications()->count());
+    }
+
+    public function test_processing_list_stop_finishes_without_starting_more_rows(): void
+    {
+        $user = User::factory()->create();
+        $list = $user->emailLists()->create([
+            'name' => 'Active list', 'original_filename' => 'active.csv',
+            'file_path' => '', 'file_type' => 'csv', 'original_columns' => ['Email'],
+            'email_column_index' => 0, 'status' => 'processing',
+        ]);
+        $job = $list->jobs()->create([
+            'batch_uuid' => (string) \Illuminate\Support\Str::uuid(),
+            'first_row_number' => 2, 'last_row_number' => 3, 'status' => 'processing',
+        ]);
+
+        $this->actingAs($user)->post(route('lists.stop', $list))->assertRedirect();
+        $this->assertSame('stopping', $list->fresh()->status);
+
+        app(EmailListRowProcessor::class)->process($list, 2, ['person@example.test']);
+        $this->assertSame(0, $list->verifications()->count());
+
+        (new ProcessEmailList($list->id, $job->id))->handle(
+            app(EmailListRowProcessor::class),
+            app(\App\Services\EmailListInsightService::class),
+        );
+
+        $this->assertSame('cancelled', $list->fresh()->status);
+        $this->assertSame('cancelled', $job->fresh()->status);
+    }
+
+    public function test_cancelled_list_can_resume_without_reprocessing_saved_rows(): void
+    {
+        Storage::fake('local');
+        Queue::fake();
+        $user = User::factory()->create(['credits' => 5]);
+        $path = 'email-lists/resume.csv';
+        Storage::disk('local')->put($path, "Email\nbroken-address\nalso-broken\n");
+        $list = $user->emailLists()->create([
+            'name' => 'Cancelled list', 'original_filename' => 'resume.csv',
+            'file_path' => $path, 'file_type' => 'csv', 'original_columns' => ['Email'],
+            'email_column_index' => 0, 'status' => 'cancelled',
+            'total_rows' => 2, 'processed_rows' => 1, 'duplicate_rows' => 0,
+        ]);
+        $list->verifications()->create([
+            'user_id' => $user->id, 'source_row_number' => 2, 'email' => 'broken-address',
+            'syntax_status' => 'fail', 'status' => 'Dirty', 'source_data' => ['broken-address'],
+        ]);
+        $job = $list->jobs()->create([
+            'batch_uuid' => (string) \Illuminate\Support\Str::uuid(),
+            'first_row_number' => 2, 'last_row_number' => 2, 'status' => 'cancelled',
+        ]);
+
+        $this->actingAs($user)->get(route('lists.index'))->assertOk()->assertSee('Resume');
+        $this->actingAs($user)->post(route('lists.resume', $list))
+            ->assertRedirect(route('lists.show', $list))
+            ->assertSessionHas('status', 'List queued to resume. Previously processed rows will be kept.');
+
+        $this->assertSame('queued', $list->fresh()->status);
+        $this->assertSame(1, $list->fresh()->processed_rows);
+        $this->assertSame(0, $list->fresh()->duplicate_rows);
+        $this->assertSame('queued', $job->fresh()->status);
+        Queue::assertPushed(ProcessEmailList::class, fn ($queued): bool => $queued->emailListId === $list->id);
+
+        (new ProcessEmailList($list->id, $job->id))->handle(
+            app(EmailListRowProcessor::class),
+            app(\App\Services\EmailListInsightService::class),
+        );
+
+        $this->assertSame('completed', $list->fresh()->status);
+        $this->assertSame(2, $list->fresh()->processed_rows);
+        $this->assertSame(2, $list->verifications()->count());
+        $this->assertSame(4, $user->fresh()->credits);
+        $this->assertSame(1, $list->verifications()->where('email', 'broken-address')->count());
+    }
+
     public function test_list_results_and_upload_are_private_to_the_owner(): void
     {
         Storage::fake('local');
@@ -108,6 +209,7 @@ class EmailListWorkflowTest extends TestCase
 
         $this->actingAs($other)->get(route('lists.show', $list))->assertNotFound();
         $this->actingAs($other)->get(route('lists.progress', $list))->assertNotFound();
+        $this->post(route('lists.stop', $list))->assertNotFound();
     }
 
     public function test_completed_list_can_queue_reverification_of_saved_addresses(): void

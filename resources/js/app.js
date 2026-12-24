@@ -30,16 +30,23 @@ if (progressPanels.length > 0) {
 			panel.querySelector('[data-list-count]').textContent = `${progress.processed.toLocaleString()} / ${progress.total.toLocaleString()}`;
 			panel.querySelector('[data-list-percent]').textContent = `${percent}%`;
 			panel.querySelector('[data-list-bar]').style.width = `${percent}%`;
+			const stopForm = panel.querySelector('[data-list-stop]');
+			if (stopForm) stopForm.hidden = progress.status === 'stopping';
 		}
 
-		shouldRefresh ||= ['completed', 'failed'].includes(progress.status);
+		shouldRefresh ||= ['completed', 'cancelled', 'failed'].includes(progress.status);
 	};
 
 	const updateProgress = async () => {
+		if (document.hidden) return;
+
 		await Promise.all([...progressPanels].map(updatePanel));
 		if (shouldRefresh) window.location.reload();
 	};
 
 	updateProgress();
-	window.setInterval(updateProgress, 2500);
+	document.addEventListener('visibilitychange', () => {
+		if (!document.hidden) updateProgress();
+	});
+	window.setInterval(updateProgress, 5000);
 }
