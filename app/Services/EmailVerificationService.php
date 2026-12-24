@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\EmailVerification;
 use App\Models\User;
+use Propaganistas\LaravelDisposableEmail\Facades\DisposableDomains;
 
 class EmailVerificationService
 {
@@ -64,7 +65,27 @@ class EmailVerificationService
         $evidence['domain'] = $dns['domain_evidence'];
         $evidence['mx'] = $dns['mx_evidence'];
 
-        $disposable = $this->disposableDomains->check($domain);
+        // $disposable = $this->disposableDomains->check($domain);
+        // $roleBased = in_array(strtolower($localPart), config('verification.role_prefixes', []), true);
+        // $result['disposable_status'] = $disposable['status'];
+        // $result['role_status'] = $roleBased ? 'detected' : 'not_detected';
+        // $evidence['disposable'] = $disposable;
+        // $evidence['role'] = [
+        //     'source' => 'config.role_prefixes', 'status' => $result['role_status'],
+        //     'response_message' => $roleBased ? 'Local-part matches a configured role mailbox prefix.' : 'Local-part did not match configured role mailbox prefixes.',
+        //     'is_conclusive' => true,
+        // ];
+
+        $isDisposable = DisposableDomains::isDisposable($email);
+        $disposable = [
+            'source' => 'propaganistas_disposable_email',
+            'status' => $isDisposable ? 'detected' : 'not_detected',
+            'response_code' => null,
+            'response_message' => $isDisposable ? 'Domain is in the disposable list.' : 'Domain is not in the disposable list.',
+            'error_details' => null,
+            'is_conclusive' => $isDisposable,
+            'metadata' => [],
+        ];
         $roleBased = in_array(strtolower($localPart), config('verification.role_prefixes', []), true);
         $result['disposable_status'] = $disposable['status'];
         $result['role_status'] = $roleBased ? 'detected' : 'not_detected';
@@ -103,7 +124,12 @@ class EmailVerificationService
         $result['catch_all_status'] = $catchAll['status'];
         $evidence['catch_all'] = $catchAll;
 
-        $result = array_merge($result, $this->classify($result));
+        // $result = array_merge($result, $this->classify($result));
+        // $result['evidence'] = $evidence;
+        $result = array_merge($result, $this->classify(array_merge($result, [
+        'evidence' => $evidence,
+        'smtp_evidence' => $smtp,
+        ])));
         $result['evidence'] = $evidence;
 
         return $result;
@@ -134,9 +160,16 @@ class EmailVerificationService
     public function classify(array $result): array
     {
         $smtp = $result['smtp_evidence'] ?? ['status' => $result['smtp_status'] ?? 'not_checked', 'is_conclusive' => false];
-        $mailboxConfidence = $smtp['status'] === 'rejected' && ($smtp['is_conclusive'] ?? false)
-            ? 'rejected'
-            : 'unconfirmed';
+        // $mailboxConfidence = $smtp['status'] === 'rejected' && ($smtp['is_conclusive'] ?? false)
+        //     ? 'rejected'
+        //     : 'unconfirmed';
+        // $classification = ['mailbox_confidence' => $mailboxConfidence];
+        $mailboxConfidence = 'unconfirmed';
+        if ($smtp['status'] === 'rejected' && ($smtp['is_conclusive'] ?? false)) {
+            $mailboxConfidence = 'rejected';
+        } elseif ($smtp['status'] === 'accepted' && ($result['catch_all_status'] ?? '') === 'not_catch_all') {
+            $mailboxConfidence = 'likely';
+        }
         $classification = ['mailbox_confidence' => $mailboxConfidence];
 
         if (($result['syntax_status'] ?? 'unknown') === 'fail') {
