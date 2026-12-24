@@ -44,8 +44,23 @@
             <p class="small text-secondary">Potential exposure combines invalid, risky, and unknown results. It is not a measured bounce rate or deliverability guarantee.</p>
             <p class="small text-secondary">Estimated list risk weights Dirty at 100%, Risky at 75%, and Unknown at 35%, then averages across saved rows. It is a local triage score, not predicted campaign performance.</p>
             <div class="row g-2 small">
-                @foreach (['Clean' => $emailList->insight->clean_percentage, 'Invalid' => $emailList->insight->invalid_percentage, 'Risky' => $emailList->insight->risk_percentage, 'Unknown' => $emailList->insight->unknown_percentage, 'Disposable' => $emailList->insight->disposable_percentage, 'Role-based' => $emailList->insight->role_percentage, 'Catch-all' => $emailList->insight->catch_all_percentage, 'Potential exposure' => $emailList->insight->estimated_bounce_exposure, 'Estimated list risk' => $emailList->insight->estimated_list_risk] as $label => $value)
-                    <div class="col-6 col-md-3"><span class="text-secondary">{{ $label }}</span><div class="fw-semibold">{{ number_format((float) $value, 2) }}%</div></div>
+                @foreach ([
+                    'Clean' => [$emailList->insight->clean_percentage, 'clean_count'],
+                    'Invalid' => [$emailList->insight->invalid_percentage, 'invalid_count'],
+                    'Risky' => [$emailList->insight->risk_percentage, 'risky_count'],
+                    'Unknown' => [$emailList->insight->unknown_percentage, 'unknown_count'],
+                    'Disposable' => [$emailList->insight->disposable_percentage, 'disposable_count'],
+                    'Role-based' => [$emailList->insight->role_percentage, 'role_count'],
+                    'Catch-all' => [$emailList->insight->catch_all_percentage, 'catch_all_count'],
+                    'Potential exposure' => [$emailList->insight->estimated_bounce_exposure, 'potential_exposure_count'],
+                    'Estimated list risk' => [$emailList->insight->estimated_list_risk, null],
+                ] as $label => [$percentage, $countKey])
+                    <div class="col-6 col-md-3">
+                        <span class="text-secondary">{{ $label }}</span>
+                        <div class="fw-semibold">
+                            @if ($countKey !== null){{ number_format((int) ($insightCounts[$countKey] ?? 0)) }} (@endif{{ number_format((float) $percentage, 2) }}%@if ($countKey !== null))@endif
+                        </div>
+                    </div>
                 @endforeach
             </div>
             @if ($emailList->insight->recommended_actions)<ul class="small text-secondary mt-3 mb-0">@foreach ($emailList->insight->recommended_actions as $action)<li>{{ $action }}</li>@endforeach</ul>@endif

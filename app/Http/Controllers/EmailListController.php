@@ -137,9 +137,28 @@ class EmailListController extends Controller
             $query->where('email', 'like', '%'.$search.'%');
         }
 
+        $insightCounts = [];
+        if ($emailList->status === 'completed') {
+            $insightCounts = (array) $emailList->verifications()
+                ->selectRaw(
+                    'COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS clean_count,
+                    COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS invalid_count,
+                    COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS risky_count,
+                    COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) AS unknown_count,
+                    COALESCE(SUM(CASE WHEN disposable_status = ? THEN 1 ELSE 0 END), 0) AS disposable_count,
+                    COALESCE(SUM(CASE WHEN role_status = ? THEN 1 ELSE 0 END), 0) AS role_count,
+                    COALESCE(SUM(CASE WHEN catch_all_status = ? THEN 1 ELSE 0 END), 0) AS catch_all_count,
+                    COALESCE(SUM(CASE WHEN status IN (?, ?, ?) THEN 1 ELSE 0 END), 0) AS potential_exposure_count',
+                    ['Clean', 'Dirty', 'Risky', 'Unknown', 'detected', 'detected', 'catch_all', 'Dirty', 'Risky', 'Unknown'],
+                )
+                ->first()
+                ?->toArray() ?? [];
+        }
+
         return view('lists.show', [
             'emailList' => $emailList,
             'verifications' => $query->paginate(50)->withQueryString(),
+            'insightCounts' => $insightCounts,
             'filter' => $filter,
             'search' => $search,
         ]);

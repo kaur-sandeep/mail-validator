@@ -62,6 +62,9 @@ class EmailListWorkflowTest extends TestCase
         $this->assertSame(2, $list->fresh()->insight->total_emails);
         $this->assertEquals(100, $list->fresh()->insight->invalid_percentage);
         $this->assertEquals(100, $list->fresh()->insight->estimated_bounce_exposure);
+        $this->actingAs($user)->get(route('lists.show', $list))
+            ->assertOk()
+            ->assertSee('2 (100.00%)');
         $this->assertSame('Second', $list->verifications()->where('source_row_number', 3)->firstOrFail()->source_data[0]);
         $this->assertStringContainsString('Duplicate of source row 2', $list->verifications()->where('source_row_number', 3)->firstOrFail()->remarks);
     }
