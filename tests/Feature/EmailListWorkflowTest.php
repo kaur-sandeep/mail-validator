@@ -65,6 +65,32 @@ class EmailListWorkflowTest extends TestCase
         $this->assertStringContainsString('Duplicate of source row 2', $list->verifications()->where('source_row_number', 3)->firstOrFail()->remarks);
     }
 
+    public function test_admin_bulk_verification_is_unlimited_at_zero_credits(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true, 'credits' => 0]);
+        $list = $admin->emailLists()->create([
+            'name' => 'Admin list',
+            'original_filename' => 'admin.csv',
+            'file_path' => 'email-lists/admin.csv',
+            'file_type' => 'csv',
+            'original_columns' => ['Email'],
+            'email_column_index' => 0,
+            'status' => 'processing',
+        ]);
+
+        app(EmailListRowProcessor::class)->process($list, 1, ['broken-address']);
+
+        $this->assertSame(0, $admin->fresh()->credits);
+        $this->assertSame('Dirty', $list->verifications()->firstOrFail()->status);
+        $this->assertDatabaseHas('credit_transactions', [
+            'user_id' => $admin->id,
+            'email_list_id' => null,
+            'amount' => 0,
+            'balance_after' => 0,
+            'reason' => 'admin_unlimited_verification',
+        ]);
+    }
+
     public function test_list_results_and_upload_are_private_to_the_owner(): void
     {
         Storage::fake('local');

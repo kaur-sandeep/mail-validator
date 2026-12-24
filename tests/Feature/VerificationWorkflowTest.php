@@ -69,6 +69,30 @@ class VerificationWorkflowTest extends TestCase
         ]);
     }
 
+    public function test_admin_can_verify_with_zero_credits_without_deducting_balance(): void
+    {
+        Queue::fake();
+        $admin = User::factory()->create(['is_admin' => true, 'credits' => 0]);
+        $idempotencyKey = (string) Str::uuid();
+        $payload = ['email' => 'person@example.test', 'idempotency_key' => $idempotencyKey];
+
+        $first = $this->actingAs($admin)->post('/verify', $payload);
+        $verificationId = EmailVerification::query()->value('id');
+        $first->assertRedirect(route('verifications.show', $verificationId));
+        $this->post('/verify', $payload)->assertRedirect(route('verifications.show', $verificationId));
+
+        $this->assertSame(0, $admin->fresh()->credits);
+        $this->assertSame(1, $admin->verifications()->count());
+        $this->assertDatabaseHas('credit_transactions', [
+            'user_id' => $admin->id,
+            'email_verification_id' => $verificationId,
+            'amount' => 0,
+            'balance_after' => 0,
+            'reason' => 'admin_unlimited_verification',
+        ]);
+        $this->assertSame(1, $admin->creditTransactions()->count());
+    }
+
     public function test_verification_result_is_not_visible_to_another_user(): void
     {
         $owner = User::factory()->create();

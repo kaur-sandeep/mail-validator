@@ -49,6 +49,11 @@ class User extends Authenticatable
         ];
     }
 
+    public function hasUnlimitedVerifications(): bool
+    {
+        return $this->is_admin;
+    }
+
     public function emailLists(): HasMany
     {
         return $this->hasMany(EmailList::class);

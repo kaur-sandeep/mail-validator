@@ -23,6 +23,16 @@ class CreditLedgerService
                 return $existing;
             }
 
+            if ($lockedUser->hasUnlimitedVerifications()) {
+                return $lockedUser->creditTransactions()->create([
+                    'email_verification_id' => $verification->id,
+                    'idempotency_key' => $idempotencyKey,
+                    'amount' => 0,
+                    'balance_after' => $lockedUser->credits,
+                    'reason' => 'admin_unlimited_verification',
+                ]);
+            }
+
             if ($lockedUser->credits < 1) {
                 throw new InsufficientCreditsException('You do not have enough verification credits.');
             }

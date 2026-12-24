@@ -32,7 +32,11 @@ class ApiVerificationController extends Controller
         if ($existing?->response_id) {
             $verification = EmailVerification::query()->where('user_id', $key->user_id)->findOrFail($existing->response_id);
 
-            return response()->json(['data' => $verification->load('evidence'), 'remaining_credits' => $key->user->credits]);
+            return response()->json([
+                'data' => $verification->load('evidence'),
+                'remaining_credits' => $key->user->credits,
+                'unlimited_verifications' => $key->user->hasUnlimitedVerifications(),
+            ]);
         }
         if ($existing) {
             return response()->json(['message' => 'Insufficient verification credits.'], 402);
@@ -50,7 +54,7 @@ class ApiVerificationController extends Controller
                     : null;
             }
 
-            if ($user->credits < 1) {
+            if ($user->credits < 1 && ! $user->hasUnlimitedVerifications()) {
                 ApiUsageLog::query()->create([
                     'api_key_id' => $key->id, 'user_id' => $user->id,
                     'idempotency_key' => $idempotencyKey, 'endpoint' => '/api/v1/verifications',
@@ -80,9 +84,12 @@ class ApiVerificationController extends Controller
             EnrichEmailVerification::dispatch($verification->id)->afterCommit();
         }
 
+        $account = User::query()->findOrFail($key->user_id);
+
         return response()->json([
             'data' => $verification->load('evidence'),
-            'remaining_credits' => User::query()->findOrFail($key->user_id)->credits,
+            'remaining_credits' => $account->credits,
+            'unlimited_verifications' => $account->hasUnlimitedVerifications(),
         ]);
     }
 
@@ -97,7 +104,11 @@ class ApiVerificationController extends Controller
         $existing = ApiUsageLog::query()->where('api_key_id', $key->id)->where('idempotency_key', $idempotencyKey)->first();
 
         if ($existing?->response_id) {
-            return response()->json(['list_id' => $existing->response_id, 'status' => 'queued'], 202);
+            return response()->json([
+                'list_id' => $existing->response_id,
+                'status' => 'queued',
+                'unlimited_verifications' => $key->user->hasUnlimitedVerifications(),
+            ], 202);
         }
 
         $stream = fopen('php://temp', 'r+');
@@ -149,7 +160,11 @@ class ApiVerificationController extends Controller
             ProcessEmailList::dispatch($list->id, $verificationJob->id)->afterCommit();
         }
 
-        return response()->json(['list_id' => $list->id, 'status' => $verificationJob ? 'queued' : 'already_queued'], 202);
+        return response()->json([
+            'list_id' => $list->id,
+            'status' => $verificationJob ? 'queued' : 'already_queued',
+            'unlimited_verifications' => $key->user->hasUnlimitedVerifications(),
+        ], 202);
     }
 
     public function bulkStatus(Request $request, EmailList $emailList): JsonResponse

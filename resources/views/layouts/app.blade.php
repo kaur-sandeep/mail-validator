@@ -18,7 +18,6 @@
             <a class="side-link {{ request()->routeIs('verifications.*') ? 'active' : '' }}" href="{{ route('verifications.create') }}">Verify an email</a>
             <a class="side-link {{ request()->routeIs('lists.index') ? 'active' : '' }}" href="{{ route('lists.index') }}">All lists</a>
             <a class="side-link {{ request()->routeIs('lists.create') ? 'active' : '' }}" href="{{ route('lists.create') }}">Upload a list</a>
-            <a class="side-link {{ request()->routeIs('settings.api-keys') ? 'active' : '' }}" href="{{ route('settings.api-keys') }}">API keys</a>
             <a class="side-link {{ request()->routeIs('settings.suppressions*') ? 'active' : '' }}" href="{{ route('settings.suppressions') }}">Suppression list</a>
         </nav>
         <div class="d-none d-md-block border-top border-light border-opacity-25 mt-4 pt-3 small text-white-50">

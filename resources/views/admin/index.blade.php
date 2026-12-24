@@ -9,7 +9,7 @@
 <section class="content-panel p-3 mb-3">
     <h2 class="h5">Users and balances</h2>
     <div class="table-responsive"><table class="table align-middle"><thead><tr><th>User</th><th>Credits</th><th>Adjust</th></tr></thead><tbody>
-    @foreach ($users as $user)<tr><td>{{ $user->name }}<div class="small text-secondary">{{ $user->email }}</div></td><td>{{ number_format($user->credits) }}</td><td><form method="POST" action="{{ route('admin.users.credits', $user) }}" class="d-flex flex-wrap gap-2">@csrf<input class="form-control form-control-sm" style="max-width:120px" name="amount" type="number" min="-100000" max="100000" placeholder="+/- credits" required><input class="form-control form-control-sm" style="max-width:200px" name="reason" placeholder="Reason" maxlength="160" required><button class="btn btn-sm btn-outline-primary">Apply</button></form></td></tr>@endforeach
+    @foreach ($users as $user)<tr><td>{{ $user->name }}<div class="small text-secondary">{{ $user->email }}</div></td><td>{{ $user->hasUnlimitedVerifications() ? 'Unlimited' : number_format($user->credits) }}</td><td><form method="POST" action="{{ route('admin.users.credits', $user) }}" class="d-flex flex-wrap gap-2">@csrf<input class="form-control form-control-sm" style="max-width:120px" name="amount" type="number" min="-100000" max="100000" placeholder="+/- credits" required><input class="form-control form-control-sm" style="max-width:200px" name="reason" placeholder="Reason" maxlength="160" required><button class="btn btn-sm btn-outline-primary">Apply</button></form></td></tr>@endforeach
     </tbody></table></div>{{ $users->links() }}
 </section>
 <section class="content-panel p-3 mb-3">

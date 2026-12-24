@@ -34,9 +34,9 @@
     <div class="col-lg-4">
         <section class="content-panel p-3 p-lg-4 h-100">
             <p class="eyebrow mb-2">Available balance</p>
-            <div class="stat-number">{{ number_format(auth()->user()->credits) }}</div>
-            <div class="small text-secondary mt-2">verification credits</div>
-            <div class="border-top mt-4 pt-3 small text-secondary">A single check uses one credit. Invalid syntax is also logged as a check.</div>
+            <div class="stat-number">{{ auth()->user()->hasUnlimitedVerifications() ? 'Unlimited' : number_format(auth()->user()->credits) }}</div>
+            <div class="small text-secondary mt-2">{{ auth()->user()->hasUnlimitedVerifications() ? 'admin verifications' : 'verification credits' }}</div>
+            <div class="border-top mt-4 pt-3 small text-secondary">{{ auth()->user()->hasUnlimitedVerifications() ? 'Admin verifications do not consume credits.' : 'A single check uses one credit. Invalid syntax is also logged as a check.' }}</div>
         </section>
     </div>
 </div>

@@ -4,9 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\ApiKey;
 use App\Models\ApiUsageLog;
+use App\Models\CreditTransaction;
 use App\Models\EmailList;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -39,6 +41,31 @@ class ApiWorkflowTest extends TestCase
         $this->assertSame(1, $user->verifications()->count());
         $this->assertSame(1, ApiUsageLog::query()->where('api_key_id', $key->id)->count());
         $this->assertSame(hash('sha256', $plainTextKey), $key->fresh()->key_hash);
+    }
+
+    public function test_admin_api_verification_is_unlimited_at_zero_credits(): void
+    {
+        Queue::fake();
+        $admin = User::factory()->create(['is_admin' => true, 'credits' => 0]);
+        [$key, $plainTextKey] = $this->makeKey($admin);
+        $headers = [
+            'Authorization' => 'Bearer '.$plainTextKey,
+            'Idempotency-Key' => (string) Str::uuid(),
+        ];
+
+        $response = $this->withHeaders($headers)->postJson('/api/v1/verifications', ['email' => 'person@example.test']);
+
+        $response->assertOk()
+            ->assertJsonPath('remaining_credits', 0)
+            ->assertJsonPath('unlimited_verifications', true);
+        $this->assertSame(0, $admin->fresh()->credits);
+        $this->assertDatabaseHas('credit_transactions', [
+            'user_id' => $admin->id,
+            'amount' => 0,
+            'reason' => 'admin_unlimited_verification',
+        ]);
+        $this->assertSame(1, CreditTransaction::query()->count());
+        $this->assertSame(1, ApiUsageLog::query()->where('api_key_id', $key->id)->count());
     }
 
     public function test_bulk_api_list_is_idempotent_and_scoped_to_the_api_key_owner(): void

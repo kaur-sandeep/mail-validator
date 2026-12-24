@@ -77,9 +77,9 @@ class EmailListRowProcessor
                 ]);
                 $list->increment('duplicate_rows');
             } elseif ($email !== '') {
-                $userBalance = User::query()->whereKey($list->user_id)->value('credits');
+                $account = User::query()->findOrFail($list->user_id);
 
-                if ($userBalance < 1) {
+                if ($account->credits < 1 && ! $account->hasUnlimitedVerifications()) {
                     $result = array_merge($result, [
                         'syntax_status' => 'not_checked', 'domain_status' => 'not_checked',
                         'mx_status' => 'not_checked', 'smtp_status' => 'not_checked',
